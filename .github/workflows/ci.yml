@@ -1,0 +1,89 @@
+name: CI (Java EE)
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      - name: Build + test
+        run: mvn -B package
+
+  opa-policy-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OPA
+        run: |
+          curl -sSL -o opa https://openpolicyagent.org/downloads/latest/opa_linux_amd64_static
+          chmod +x opa
+          sudo mv opa /usr/local/bin/opa
+          opa version
+      - name: Test policy
+        run: opa test k8s/opa -v
+
+  manifest-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate YAML manifests
+        run: |
+          pip install pyyaml
+          python -c "
+          import glob, yaml, sys
+          files = glob.glob('k8s/**/*.yaml', recursive=True)
+          for f in files:
+              list(yaml.safe_load_all(open(f, encoding='utf-8')))
+          print(f'{len(files)} YAML files OK')
+          "
+
+  e2e-kind:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    needs: [build-and-test, opa-policy-tests]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      - name: Install kind + kubectl + istioctl + helm
+        run: |
+          curl -Lo ./kind https://kind.sigs.k8s.io/dl/latest/kind-linux-amd64
+          chmod +x ./kind && sudo mv ./kind /usr/local/bin/kind
+          curl -Lo ./istioctl https://istio.io/downloadIstio/api/latest/istioctl-linux-amd64
+          chmod +x ./istioctl && sudo mv ./istioctl /usr/local/bin/istioctl
+          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+      - name: Create cluster + deploy plane
+        run: |
+          kind create cluster --name ztrust-java --wait 120s
+          istioctl install -f k8s/istio/istio-extauthz.yaml -y --set profile=demo
+          helm repo add spiffe https://spiffe.github.io/helm-charts-hardened
+          helm install spire-crds spiffe/spire-crds -n spire-server --create-namespace
+          helm install spire spiffe/spire -n spire-server
+          kubectl label ns default risk istio-injection=enabled --overwrite
+          docker build -t ztrust-risk-java:latest .
+          docker build -t ztrust-telecom-java:latest ./telecom
+          kind load docker-image ztrust-risk-java:latest ztrust-telecom-java:latest --name ztrust-java
+          bash k8s/install.sh
+      - name: Acceptance verification
+        run: bash verify.sh -SkipSpire
+      - name: Attack scenarios + evaluation
+        run: |
+          bash k8s/attacks/run-scenarios.sh --inject || true
+          bash eval/run-evaluation.sh || true
