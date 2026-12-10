@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zt-frontend
+  namespace: default
+  labels:
+    app: zt-frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: zt-frontend
+  template:
+    metadata:
+      labels:
+        app: zt-frontend
+        zt-attack: "true"
+        zt-spiffe: frontend-sa
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: frontend-sa
+      containers:
+      - name: frontend
+        image: curlimages/curl:latest
+        imagePullPolicy: IfNotPresent
+        command: ["sleep", "infinity"]
+        env:
+        - name: TARGET
+          value: "http://ztrust-telecom.default.svc.cluster.local:5001/api/nodes"
+        resources:
+          requests:
+            cpu: "50m"
+            memory: "32Mi"
+          limits:
+            cpu: "250m"
+            memory: "128Mi"

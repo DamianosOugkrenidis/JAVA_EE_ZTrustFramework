@@ -1,0 +1,44 @@
+# =============================================================================
+# Legitimate traffic generator — used to measure FALSE POSITIVES and the
+# performance overhead vs. a static Zero-Trust baseline.
+#
+# It uses the telecom-client identity, which is statically allowed and never
+# raises its risk, so it must never be denied by the risk-adaptive policy.
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zt-legit
+  namespace: default
+  labels:
+    app: zt-legit
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: zt-legit
+  template:
+    metadata:
+      labels:
+        app: zt-legit
+        zt-attack: "true"
+        zt-spiffe: telecom-client
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: telecom-client
+      containers:
+      - name: legit
+        image: curlimages/curl:latest
+        imagePullPolicy: IfNotPresent
+        command: ["sleep", "infinity"]
+        env:
+        - name: TARGET
+          value: "http://ztrust-telecom.default.svc.cluster.local:5001/api/nodes"
+        resources:
+          requests:
+            cpu: "50m"
+            memory: "32Mi"
+          limits:
+            cpu: "250m"
+            memory: "128Mi"

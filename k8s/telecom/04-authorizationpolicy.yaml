@@ -1,0 +1,39 @@
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-telecom-trusted
+  namespace: default
+spec:
+  action: ALLOW
+  selector:
+    matchLabels:
+      app: ztrust-telecom
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/default/sa/ztrust-api-sa
+              - cluster.local/ns/default/sa/telecom-client
+              - cluster.local/ns/default/sa/frontend-sa
+      to:
+        - operation:
+            methods: ["GET", "POST"]
+            paths: ["/api/nodes", "/api/whoami"]
+    - to:
+        - operation:
+            paths: ["/healthz", "/ready", "/metrics"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: risk-adaptive-authz
+  namespace: default
+spec:
+  action: CUSTOM
+  provider:
+    name: opa-ext-authz
+  selector:
+    matchLabels:
+      app: ztrust-telecom
+  rules:
+    - {}

@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ztrust-telecom
+  namespace: default
+  labels:
+    app: ztrust-telecom
+    app.kubernetes.io/part-of: ztrust
+spec:
+  type: ClusterIP
+  selector:
+    app: ztrust-telecom
+  ports:
+    - name: http
+      port: 5001
+      targetPort: 5001

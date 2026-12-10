@@ -1,0 +1,47 @@
+# =============================================================================
+# Attack pod — simulates a COMPROMISED LEGITIMATE WORKLOAD.
+#
+# It runs with the frontend service account, so it presents a valid Istio mTLS
+# SPIFFE identity (cluster.local/ns/default/sa/frontend-sa) that the static
+# Zero-Trust allow-list ACCEPTS. Only the risk-adaptive gate can stop it.
+#
+# The netshoot image provides curl/nc/nmap used by the lateral-movement and
+# stolen-credential scenarios.
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zt-attacker
+  namespace: default
+  labels:
+    app: zt-attacker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: zt-attacker
+  template:
+    metadata:
+      labels:
+        app: zt-attacker
+        zt-attack: "true"
+        zt-spiffe: frontend-sa
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: frontend-sa
+      containers:
+      - name: attacker
+        image: nicolaka/netshoot:latest
+        imagePullPolicy: IfNotPresent
+        command: ["sleep", "infinity"]
+        env:
+        - name: TARGET
+          value: "http://ztrust-telecom.default.svc.cluster.local:5001/api/nodes"
+        resources:
+          requests:
+            cpu: "50m"
+            memory: "64Mi"
+          limits:
+            cpu: "250m"
+            memory: "256Mi"

@@ -1,0 +1,39 @@
+# =============================================================================
+# Attack scenario identities.
+#
+# The thesis premise is that a *valid, authenticated* identity can still be
+# compromised. We therefore reuse legitimate service accounts for the attack
+# pods (stolen credential / lateral movement) rather than inventing new ones.
+# =============================================================================
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: frontend-sa
+  namespace: default
+  labels:
+    app: frontend
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: telecom-client
+  namespace: default
+  labels:
+    app: telecom-client
+---
+# Automatic SVID issuance for the identities above (SPIRE plane).
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterSPIFFEID
+metadata:
+  name: ztrust-attack-identities
+spec:
+  className: spire-spire
+  spiffeIDTemplate: "spiffe://example.org/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}"
+  podSelector:
+    matchLabels:
+      zt-attack: "true"
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: default
+  ttl: "1h"
+  jwtTtl: "10m"

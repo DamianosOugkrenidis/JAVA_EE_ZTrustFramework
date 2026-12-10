@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ztrust-telecom
+  namespace: default
+  labels:
+    app: ztrust-telecom
+    app.kubernetes.io/part-of: ztrust
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ztrust-telecom
+  template:
+    metadata:
+      annotations:
+        sidecar.istio.io/inject: "true"
+      labels:
+        app: ztrust-telecom
+        zt-spiffe: telecom-sa
+    spec:
+      serviceAccountName: telecom-sa
+      securityContext:
+        runAsNonRoot: true
+      terminationGracePeriodSeconds: 10
+      containers:
+        - name: ztrust-telecom
+          image: ztrust-telecom-java:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 5001
+              protocol: TCP
+          env:
+            - name: ZT_REST_PORT
+              value: "5001"
+            - name: SPIFFE_ENDPOINT_SOCKET
+              value: unix:///run/secrets/workload-spiffe-uds/api.sock
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 5001
+            failureThreshold: 40
+            periodSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 5001
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 5001
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: spiffe-workload-api
+              mountPath: /run/secrets/workload-spiffe-uds
+              readOnly: true
+      volumes:
+        - name: spiffe-workload-api
+          csi:
+            driver: csi.spiffe.io
+            readOnly: true
