@@ -1,0 +1,20 @@
+# IstioOperator overlay that registers OPA as an external authorizer.
+#
+# Apply with:
+#   istioctl install -f k8s/risk/istio/istio-extauthz.yaml -y
+#
+# This merges the demo profile with the extension provider below. Istiod rewrites
+# the listener chain of the selected workloads so that every protected request is
+# checked with OPA (Envoy ext_authz gRPC) BEFORE it reaches the application.
+apiVersion: install.istio.io/v1alpha1
+kind: IstioOperator
+spec:
+  profile: demo
+  meshConfig:
+    extensionProviders:
+    - name: opa-ext-authz
+      envoyExtAuthzGrpc:
+        service: opa.risk.svc.cluster.local
+        port: 9191
+        # Never trust by default: if OPA is unreachable the request is denied.
+        failOpen: false

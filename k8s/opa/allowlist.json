@@ -1,0 +1,9 @@
+{
+  "ztrust": {
+    "allowlist": {
+      "cluster.local/ns/default/sa/ztrust-api-sa": { "methods": ["GET", "POST"], "prefixes": ["/api/"] },
+      "cluster.local/ns/default/sa/telecom-client": { "methods": ["GET", "POST"], "prefixes": ["/api/"] },
+      "cluster.local/ns/default/sa/frontend-sa": { "methods": ["GET", "POST"], "prefixes": ["/api/"] }
+    }
+  }
+}

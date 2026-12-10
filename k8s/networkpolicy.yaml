@@ -1,0 +1,67 @@
+# =============================================================================
+# L3/L4 micro-segmentation for the risk-adaptive plane (defense in depth).
+# The service mesh enforces L7 identity/risk; these NetworkPolicies add a
+# CNI-level default-deny so even non-mesh traffic is constrained.
+# =============================================================================
+
+# --- namespace: risk ----------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: risk
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+---
+# Risk engine: only accept from OPA, Prometheus and the app namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-risk-engine
+  namespace: risk
+spec:
+  podSelector:
+    matchLabels:
+      app: ztrust-risk-java
+  policyTypes: ["Ingress"]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: risk
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: default
+    ports:
+    - protocol: TCP
+      port: 8080
+---
+# OPA ext_authz: reachable from the mesh sidecars (default ns) and Prometheus.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-opa-extauthz
+  namespace: risk
+spec:
+  podSelector:
+    matchLabels:
+      app: opa
+  policyTypes: ["Ingress"]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: default
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: risk
+    ports:
+    - protocol: TCP
+      port: 9191
+    - protocol: TCP
+      port: 8181
+

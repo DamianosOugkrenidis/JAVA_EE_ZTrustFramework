@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: opa
+  namespace: risk
+  labels:
+    app: opa
+spec:
+  selector:
+    app: opa
+  ports:
+  - name: grpc-authz
+    port: 9191
+    targetPort: 9191
+    protocol: TCP
+  - name: http-api
+    port: 8181
+    targetPort: 8181
+    protocol: TCP
+  type: ClusterIP

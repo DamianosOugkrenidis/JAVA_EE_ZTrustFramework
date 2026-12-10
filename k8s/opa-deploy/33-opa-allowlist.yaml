@@ -1,0 +1,18 @@
+# Data for the OPA policy: the static identity allow-list. Loaded by OPA at
+# startup (see the opa deployment args) and read as data.ztrust.allowlist.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opa-allowlist
+  namespace: risk
+data:
+  allowlist.json: |
+    {
+      "ztrust": {
+        "allowlist": {
+          "cluster.local/ns/default/sa/ztrust-api-sa": { "methods": ["GET", "POST"], "prefixes": ["/api/"] },
+          "cluster.local/ns/default/sa/telecom-client": { "methods": ["GET", "POST"], "prefixes": ["/api/"] },
+          "cluster.local/ns/default/sa/frontend-sa": { "methods": ["GET", "POST"], "prefixes": ["/api/"] }
+        }
+      }
+    }

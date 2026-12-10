@@ -1,0 +1,54 @@
+# Autoscaling and disruption budgets for the risk-adaptive plane.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ztrust-risk-java
+  namespace: risk
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ztrust-risk-java
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ztrust-risk-java
+  namespace: risk
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: ztrust-risk-java
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: opa
+  namespace: risk
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: opa
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ztrust-authz
+  namespace: risk
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: ztrust-authz
+

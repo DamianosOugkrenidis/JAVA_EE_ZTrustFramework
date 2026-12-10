@@ -1,0 +1,17 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: ztrust-risk-java
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["risk"]
+  selector:
+    matchLabels:
+      app: ztrust-risk-java
+  endpoints:
+  - port: http
+    path: /metrics
+    interval: 10s

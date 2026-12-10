@@ -1,0 +1,15 @@
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterSPIFFEID
+metadata:
+  name: ztrust-risk-java
+spec:
+  className: spire-spire
+  spiffeIDTemplate: "spiffe://example.org/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}"
+  podSelector:
+    matchLabels:
+      app: ztrust-risk-java
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: risk
+  ttl: "1h"
+  jwtTtl: "10m"

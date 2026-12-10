@@ -1,0 +1,130 @@
+# OPA configuration for the Envoy external-authorization plugin.
+# The plugin exposes Envoy's ext_authz gRPC API on :9191 and evaluates the
+# policy at data.envoy.authz.allow for every protected request.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opa-config
+  namespace: risk
+data:
+  config.yaml: |
+    plugins:
+      envoy_ext_authz_grpc:
+        addr: ":9191"
+        path: "envoy/authz/allow"
+        dry-run: false
+    decision_logs:
+      console: true
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opa-policy
+  namespace: risk
+data:
+  policy.rego: |
+    package envoy.authz
+
+    import rego.v1
+
+    risk_engine_url := "http://ztrust-risk-java.risk.svc.cluster.local:8080/v1/risk"
+
+    default_allowlist := {
+    	"cluster.local/ns/default/sa/ztrust-api-sa": {"methods": ["GET", "POST"], "prefixes": ["/api/"]},
+    	"cluster.local/ns/default/sa/telecom-client": {"methods": ["GET", "POST"], "prefixes": ["/api/"]},
+    	"cluster.local/ns/default/sa/frontend-sa": {"methods": ["GET", "POST"], "prefixes": ["/api/"]},
+    }
+
+    static_allow := data.ztrust.allowlist if {
+    	is_object(data.ztrust.allowlist)
+    	count(data.ztrust.allowlist) > 0
+    } else := default_allowlist
+
+    default allow := {"allowed": false, "allow": false, "status_code": 403}
+
+    caller := principal if {
+    	principal := input.attributes.source.principal
+    	principal != ""
+    } else := principal if {
+    	xfcc := input.attributes.request.http.headers["x-forwarded-client-cert"]
+    	principal := parse_xfcc(xfcc)
+    	principal != ""
+    } else := ""
+
+    parse_xfcc(xfcc) := id if {
+    	some part in split(xfcc, ";")
+    	trimmed := trim_space(part)
+    	startswith(trimmed, "By=")
+    	id := substring(trimmed, 3, -1)
+    }
+
+    risk := r if {
+    	r := data.ztrust.risk_state[caller]
+    	is_object(r)
+    } else := body if {
+    	resp := http.send({
+    		"method": "GET",
+    		"url": sprintf("%s?spiffe_id=%s", [risk_engine_url, urlquery.encode(caller)]),
+    		"timeout": "150ms",
+    		"cache": true,
+    		"force_cache": false,
+    	})
+    	resp.status_code == 200
+    	body := resp.body
+    } else := {"score": 100, "level": "HIGH", "fail_closed": true}
+
+    permit if {
+    	is_ops
+    }
+
+    permit if {
+    	not is_ops
+    	static_ok
+    	not blocked_by_risk
+    }
+
+    static_ok if {
+    	rule := static_allow[caller]
+    	method := input.attributes.request.http.method
+    	path := input.attributes.request.http.path
+    	method in rule.methods
+    	some prefix in rule.prefixes
+    	startswith(path, prefix)
+    }
+
+    blocked_by_risk if {
+    	risk.level == "HIGH"
+    }
+
+    blocked_by_risk if {
+    	risk.level == "MEDIUM"
+    	is_write
+    }
+
+    is_write if {
+    	input.attributes.request.http.method in ["POST", "PUT", "PATCH", "DELETE"]
+    }
+
+    is_ops if { startswith(input.attributes.request.http.path, "/healthz") }
+    is_ops if { startswith(input.attributes.request.http.path, "/ready") }
+    is_ops if { startswith(input.attributes.request.http.path, "/metrics") }
+
+    allow := {
+    	"allowed": true,
+    	"allow": true,
+    	"headers": risk_headers,
+    } if {
+    	permit
+    }
+
+    risk_headers := headers if {
+    	not is_ops
+    	headers := {
+    		"x-ztrust-risk-score": sprintf("%v", [risk.score]),
+    		"x-ztrust-risk-level": risk.level,
+    		"x-ztrust-identity": caller,
+    	}
+    } else := {} if {
+    	is_ops
+    }
+

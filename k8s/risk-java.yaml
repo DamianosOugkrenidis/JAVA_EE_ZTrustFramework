@@ -1,0 +1,103 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ztrust-risk-java-sa
+  namespace: risk
+  labels:
+    app: ztrust-risk-java
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ztrust-risk-java
+  namespace: risk
+  labels:
+    app: ztrust-risk-java
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ztrust-risk-java
+  template:
+    metadata:
+      labels:
+        app: ztrust-risk-java
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: ztrust-risk-java-sa
+      securityContext:
+        runAsNonRoot: true
+      terminationGracePeriodSeconds: 15
+      containers:
+      - name: ztrust-risk-java
+        image: ztrust-risk-java:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: ZTRUST_REQUIRE_MESH
+          value: "false"
+        - name: ZTRUST_INGEST_KEY
+          value: ""
+        - name: JAVA_OPTS
+          value: "-Xms128m -Xmx512m"
+        - name: OPA_URL
+          value: "http://opa.risk.svc.cluster.local:8181"
+        - name: OPA_PUSH_ENABLED
+          value: "true"
+        - name: OPA_PUSH_TIMEOUT_MS
+          value: "500"
+        - name: SPIFFE_ENDPOINT_SOCKET
+          value: "unix:///run/secrets/workload-spiffe-uds/api.sock"
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+          failureThreshold: 40
+          periodSeconds: 3
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+          initialDelaySeconds: 20
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: "200m"
+            memory: "512Mi"
+          limits:
+            cpu: "1000m"
+            memory: "1Gi"
+        volumeMounts:
+        - name: spiffe-workload-api
+          mountPath: /run/secrets/workload-spiffe-uds
+          readOnly: true
+      volumes:
+      - name: spiffe-workload-api
+        csi:
+          driver: csi.spiffe.io
+          readOnly: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ztrust-risk-java
+  namespace: risk
+  labels:
+    app: ztrust-risk-java
+spec:
+  selector:
+    app: ztrust-risk-java
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+  type: ClusterIP

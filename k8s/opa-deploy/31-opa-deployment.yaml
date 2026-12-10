@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opa
+  namespace: risk
+  labels:
+    app: opa
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: opa
+  template:
+    metadata:
+      labels:
+        app: opa
+      annotations:
+        # OPA runs *inside* the mesh so that its outbound calls to the risk
+        # engine are authenticated with the opa-sa SPIFFE identity (the risk
+        # engine only accepts control-plane identities).
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: opa-sa
+      containers:
+      - name: opa
+        # Image with the opa-envoy-plugin baked in. Pin the tag in production.
+        image: openpolicyagent/opa:latest-envoy-static
+        imagePullPolicy: IfNotPresent
+        args:
+        - "run"
+        - "--server"
+        - "--addr=0.0.0.0:8181"
+        - "--diagnostic-addr=0.0.0.0:8282"
+        - "--config-file=/config/config.yaml"
+        - "/policies/policy.rego"
+        - "/data/allowlist.json"
+        ports:
+        - name: grpc-authz
+          containerPort: 9191
+        - name: http-api
+          containerPort: 8181
+        - name: diagnostics
+          containerPort: 8282
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8282
+          initialDelaySeconds: 3
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8282
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+          limits:
+            cpu: "500m"
+            memory: "512Mi"
+        volumeMounts:
+        - name: opa-config
+          mountPath: /config
+        - name: opa-policy
+          mountPath: /policies
+        - name: opa-allowlist
+          mountPath: /data
+      volumes:
+      - name: opa-config
+        configMap:
+          name: opa-config
+      - name: opa-policy
+        configMap:
+          name: opa-policy
+      - name: opa-allowlist
+        configMap:
+          name: opa-allowlist

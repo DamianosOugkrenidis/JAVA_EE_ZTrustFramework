@@ -1,0 +1,23 @@
+# RISK-ADAPTIVE AUTHORIZATION POLICY
+# =============================================================================
+# Delegates the authorization decision for the protected workload to the OPA
+# external authorizer (Envoy ext_authz). The static allow-list still applies
+# (ALLOW is ANDed with CUSTOM), and OPA adds the dynamic risk gate on top.
+#
+# Net effect vs. plain Zero Trust:
+#   * A caller with a valid SPIFFE identity that passes the static allow-list is
+#     still DENIED once its runtime risk reaches MEDIUM (write ops) or HIGH.
+#   * Containment happens in real time, without redeploying policies.
+# =============================================================================
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: risk-adaptive-authz
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app: ztrust-telecom
+  action: CUSTOM
+  provider:
+    name: opa-ext-authz
