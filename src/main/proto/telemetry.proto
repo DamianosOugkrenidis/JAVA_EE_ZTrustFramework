@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+option java_package = "org.ztrust.risk.telemetry";
+option java_multiple_files = true;
+option java_outer_classname = "TelemetryProto";
+
+package ztrust.telemetry;
+
+message TelemetryRequest {
+  string spiffe_id = 1;
+}
+
+message TelemetryReply {
+  string spiffe_id = 1;
+  double score = 2;
+  string level = 3;
+  int32 workloads = 4;
+}
+
+service Telemetry {
+  rpc GetRisk (TelemetryRequest) returns (TelemetryReply);
+}
