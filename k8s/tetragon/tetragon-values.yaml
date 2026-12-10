@@ -1,0 +1,11 @@
+tetragon:
+  exportFilename: ""
+  exportAllowList: |-
+    {"pod":{"namespace":["default","risk"],"pod_labels":["zt-spiffe"]},"process_exec":[],"process_kprobe":{"function_name":[],"args":[]}}
+  exportDenyList: |-
+    {"health_check":true}
+  enableProcessCred: true
+  enableProcessNs: true
+
+tetragonOperator:
+  enabled: true

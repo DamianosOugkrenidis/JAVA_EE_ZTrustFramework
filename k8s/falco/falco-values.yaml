@@ -1,0 +1,59 @@
+driver:
+  kind: modern_ebpf
+
+customRules:
+  ztrust_rules.yaml: |-
+    - rule: ZTrust Privilege Escalation Attempt
+      desc: Detect privilege-escalation tooling executed inside a container.
+      condition: >
+        spawned_process and container
+        and proc.name in (sudo, su, nsenter, chroot, setpriv, capsh, unshare)
+      output: >
+        Privilege escalation attempt (cmd=%proc.cmdline user=%user.name
+        pod=%k8s.pod.name ns=%k8s.ns.name sa=%k8s.pod.label[zt-spiffe])
+      priority: CRITICAL
+      tags: [zt.privilege_escalation, mitre_privilege_escalation]
+
+    - rule: ZTrust Lateral Movement Tooling
+      desc: Detect lateral-movement tooling inside a container.
+      condition: >
+        spawned_process and container
+        and proc.name in (nc, ncat, netcat, socat)
+      output: >
+        Lateral movement tooling (cmd=%proc.cmdline pod=%k8s.pod.name
+        ns=%k8s.ns.name sa=%k8s.pod.label[zt-spiffe])
+      priority: WARNING
+      tags: [zt.lateral_movement]
+
+    - rule: ZTrust Reconnaissance Scan
+      desc: Detect network scanning / reconnaissance inside a container.
+      condition: >
+        spawned_process and container
+        and proc.name in (nmap, masscan)
+      output: >
+        Reconnaissance scan (cmd=%proc.cmdline pod=%k8s.pod.name
+        ns=%k8s.ns.name sa=%k8s.pod.label[zt-spiffe])
+      priority: WARNING
+      tags: [zt.recon_scan]
+
+    - rule: ZTrust SPIFFE Credential Access
+      desc: Detect reads of SPIFFE workload identity material / mounted secrets.
+      condition: >
+        open_read and container
+        and (fd.name startswith /run/secrets or fd.name startswith /var/run/secrets)
+      output: >
+        SPIFFE credential access (file=%fd.name cmd=%proc.cmdline
+        pod=%k8s.pod.name ns=%k8s.ns.name sa=%k8s.pod.label[zt-spiffe])
+      priority: CRITICAL
+      tags: [zt.credential_theft, mitre_credential_access]
+
+falcosidekick:
+  enabled: true
+  config:
+    webhook:
+      address: "http://ztrust-risk-java.risk.svc.cluster.local:8080/v1/signals/falco"
+      method: "POST"
+      customHeaders: "X-ZTrust-Source:falco"
+  tolerations:
+    - operator: Exists
+

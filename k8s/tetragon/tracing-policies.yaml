@@ -1,0 +1,69 @@
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicyNamespaced
+metadata:
+  name: ztrust-privilege-escalation
+  namespace: default
+spec:
+  kprobes:
+    - call: "sys_enter_setuid"
+      syscall: true
+      args:
+        - index: 0
+          type: "int"
+      selectors:
+        - matchNamespaces:
+            - namespace: default
+              operator: In
+          matchActions:
+            - action: Post
+    - call: "security_capable"
+      syscall: false
+      args:
+        - index: 1
+          type: "int"
+      selectors:
+        - matchNamespaces:
+            - namespace: default
+              operator: In
+          matchActions:
+            - action: Post
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicyNamespaced
+metadata:
+  name: ztrust-credential-access
+  namespace: default
+spec:
+  kprobes:
+    - call: "fd_install"
+      syscall: false
+      args:
+        - index: 0
+          type: "int"
+        - index: 1
+          type: "nop"
+      selectors:
+        - matchNamespaces:
+            - namespace: default
+              operator: In
+          matchActions:
+            - action: Post
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicyNamespaced
+metadata:
+  name: ztrust-lateral-movement
+  namespace: default
+spec:
+  kprobes:
+    - call: "tcp_connect"
+      syscall: false
+      args:
+        - index: 0
+          type: "sock"
+      selectors:
+        - matchNamespaces:
+            - namespace: default
+              operator: In
+          matchActions:
+            - action: Post
