@@ -1,0 +1,37 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ztrust-k6
+  namespace: default
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app: ztrust-k6
+        zt-spiffe: telecom-client
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      restartPolicy: Never
+      serviceAccountName: telecom-client
+      containers:
+        - name: k6
+          image: grafana/k6:latest
+          args: ["run", "/bench/k6.js"]
+          env:
+            - name: TARGET
+              value: "http://ztrust-telecom.default.svc.cluster.local:5001/api/nodes"
+            - name: MODE
+              value: "adaptive"
+            - name: RATE
+              value: "50"
+            - name: DURATION
+              value: "60s"
+          volumeMounts:
+            - name: bench
+              mountPath: /bench
+      volumes:
+        - name: bench
+          configMap:
+            name: ztrust-k6-script
