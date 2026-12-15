@@ -1,15 +1,10 @@
 @echo off
-setlocal EnableExtensions
-cd /d "%~dp0"
+chcp 65001 >nul
 title ZTrust - Run (Docker)
-
-set "IMAGE=ztrust-risk-java:latest"
-set "TELECOM_IMAGE=ztrust-telecom-java:latest"
-set "CONTAINER=ztrust-java-demo"
 
 echo ============================================================
 echo   ZTrust - Risk-Adaptive Zero Trust (Java EE)
-echo   Ekkinisi mesw Docker (xoris topiko Maven/JDK/WildFly)
+echo   Ekkinisi mesw Docker - portable se opoiodipote ypologisti
 echo ============================================================
 echo.
 
@@ -30,70 +25,83 @@ if errorlevel 1 (
     exit /b 1
 )
 
+echo [i] Kataskevi kai ekkinisi olou tou stack (risk + OPA + telecom)...
+echo.
+
 set "RISK_PORT="
-for %%P in (8090 8091 8092 8093 8094 8095 8096 8097) do (
+for %%P in (8080 8081 8082 8083 8084 8085) do (
     if not defined RISK_PORT (
         netstat -an | findstr /c:":%%P " | findstr /i "LISTENING" >nul 2>nul
         if errorlevel 1 set "RISK_PORT=%%P"
     )
 )
-if not defined RISK_PORT set "RISK_PORT=8090"
-echo [i] Xrisi thyras: %RISK_PORT%
-echo.
+if not defined RISK_PORT set "RISK_PORT=8080"
 
-echo [i] Kataskevi image ^(risk engine^)...
-docker build -t %IMAGE% .
+set "OPA_PORT="
+for %%P in (8181 8182 8183 8184) do (
+    if not defined OPA_PORT (
+        netstat -an | findstr /c:":%%P " | findstr /i "LISTENING" >nul 2>nul
+        if errorlevel 1 set "OPA_PORT=%%P"
+    )
+)
+if not defined OPA_PORT set "OPA_PORT=8181"
+
+set "TELECOM_PORT="
+for %%P in (5001 5002 5003 5004) do (
+    if not defined TELECOM_PORT (
+        netstat -an | findstr /c:":%%P " | findstr /i "LISTENING" >nul 2>nul
+        if errorlevel 1 set "TELECOM_PORT=%%P"
+    )
+)
+if not defined TELECOM_PORT set "TELECOM_PORT=5001"
+
+echo [i] Thyres: RISK=%RISK_PORT%  OPA=%OPA_PORT%  TELECOM=%TELECOM_PORT%
+echo.
+docker compose up -d --build
 if errorlevel 1 goto fail
 
 echo.
-echo [i] Kataskevi image ^(telecom workload^)...
-docker build -t %TELECOM_IMAGE% .\telecom
-if errorlevel 1 goto fail
-
-echo.
-echo [i] Katharismos tyxon palaiou container...
-docker rm -f %CONTAINER% >nul 2>nul
-
-echo [i] Ekkinisi risk engine sto http://localhost:%RISK_PORT% ...
-docker run -d --name %CONTAINER% -p %RISK_PORT%:8080 -e ZTRUST_REQUIRE_MESH=false -e JAVA_OPTS="-Xms128m -Xmx512m" %IMAGE% >nul
-if errorlevel 1 goto fail
-
-echo.
-echo [i] Anamoni na einai etoimo...
+echo [i] Anamoni na einai etoima ta services...
 set /a TRIES=0
 :wait
 set /a TRIES+=1
 ping -n 4 127.0.0.1 >nul
 curl -sf http://localhost:%RISK_PORT%/healthz >nul 2>nul
 if not errorlevel 1 goto ready
-if %TRIES% geq 40 goto timeout
+if %TRIES% geq 50 goto timeout
 goto wait
 
 :ready
 echo.
 echo ============================================================
-echo   ETOIMO
-echo   Risk engine : http://localhost:%RISK_PORT%/healthz
-echo   Dashboard   : http://localhost:%RISK_PORT%/dashboard
+echo   ETOIMO - ta services trexoun:
+echo     Risk engine : http://localhost:%RISK_PORT%/healthz
+echo     Dashboard   : http://localhost:%RISK_PORT%/dashboard
+echo     OPA         : http://localhost:%OPA_PORT%/health
+echo     Telecom     : http://localhost:%TELECOM_PORT%/healthz
 echo ============================================================
 echo.
-echo   Pliri stack (risk + OPA + telecom): docker compose up --build
-echo   Termatismos:  docker rm -f %CONTAINER%
+echo [i] Ektelesi tou risk-adaptive demo (4 senaria)...
+echo.
+docker compose --profile demo up --abort-on-container-exit demo
+echo.
+echo ============================================================
+echo   Termatismos:  docker compose down
+echo ============================================================
 echo.
 pause
 exit /b 0
 
 :timeout
 echo.
-echo [WARN] To service den apantise egkaira. Deite ta logs:
-echo        docker logs %CONTAINER%
+echo [WARN] Ta services den apantisan egkaira. Deite: docker compose logs
 echo.
 pause
 exit /b 1
 
 :fail
 echo.
-echo [ERROR] Kapoio Docker command apetyxe. Deite ta pano minimata.
+echo [ERROR] To docker compose apetyxe. Deite ta pano minimata.
 echo.
 pause
 exit /b 1

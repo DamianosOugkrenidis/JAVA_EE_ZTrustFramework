@@ -6,11 +6,10 @@
 #
 # It combines:
 #   1. the STATIC zero-trust baseline  -> caller SPIFFE identity + allow-list
-#   2. the DYNAMIC risk gate           -> per-workload score from ZTrustRisk
+#   2. the DYNAMIC risk gate           -> per-workload score from the risk engine
 #
-# The whole point of the thesis: mTLS + SPIFFE prove *who* the caller is, but a
-# valid identity can still be compromised. The risk score decides whether that
-# identity is *authorized right now*.
+# mTLS + SPIFFE prove *who* the caller is, but a valid identity can still be
+# compromised. The risk score decides whether that identity is authorized now.
 # =============================================================================
 package envoy.authz
 
@@ -20,22 +19,40 @@ import rego.v1
 # Configuration
 # -----------------------------------------------------------------------------
 
-risk_engine_url := "http://ztrust-risk.risk.svc.cluster.local:8080/v1/risk"
+# Where to fetch live risk when data.ztrust.risk_state has no entry.
+# Overridable via data (Docker sets http://ztrust-risk-java:8080/v1/risk).
+risk_engine_url := url if {
+	url := data.ztrust.risk_engine_url
+	is_string(url)
+}
+
+risk_engine_url := "http://ztrust-risk.risk.svc.cluster.local:8080/v1/risk" if {
+	not data.ztrust.risk_engine_url
+}
 
 # Static allow-list: caller SPIFFE ID -> reachable surface on the protected
-# workload. It is loaded from data (data.ztrust.allowlist, mounted from a
-# ConfigMap/bundle) so it can evolve without editing the policy; a built-in
-# default is used when no data is provided (e.g. in unit tests).
+# workload. Loaded from data so it evolves without editing the policy; a
+# built-in default is used when no data is provided (e.g. in unit tests).
 default_allowlist := {
 	"cluster.local/ns/default/sa/ztrust-api-sa": {"methods": ["GET", "POST"], "prefixes": ["/api/"]},
 	"cluster.local/ns/default/sa/telecom-client": {"methods": ["GET", "POST"], "prefixes": ["/api/"]},
 	"cluster.local/ns/default/sa/frontend-sa": {"methods": ["GET", "POST"], "prefixes": ["/api/"]},
 }
 
-static_allow := data.ztrust.allowlist if {
+static_allow := a if {
+	a := data.ztrust.allowlist
+	is_object(a)
+	count(a) > 0
+}
+
+static_allow := default_allowlist if {
+	not valid_allowlist
+}
+
+valid_allowlist if {
 	is_object(data.ztrust.allowlist)
 	count(data.ztrust.allowlist) > 0
-} else := default_allowlist
+}
 
 # -----------------------------------------------------------------------------
 # Default decision (deny)
@@ -49,14 +66,22 @@ default allow := {"allowed": false, "allow": false, "status_code": 403}
 # XFCC is used as a fallback.
 # -----------------------------------------------------------------------------
 
-caller := principal if {
-	principal := input.attributes.source.principal
-	principal != ""
-} else := principal if {
-	xfcc := input.attributes.request.http.headers["x-forwarded-client-cert"]
-	principal := parse_xfcc(xfcc)
-	principal != ""
-} else := ""
+caller := p if {
+	p := object.get(input, ["attributes", "source", "principal"], "")
+	p != ""
+}
+
+caller := p if {
+	object.get(input, ["attributes", "source", "principal"], "") == ""
+	xfcc := object.get(input, ["attributes", "request", "http", "headers", "x-forwarded-client-cert"], "")
+	xfcc != ""
+	p := parse_xfcc(xfcc)
+}
+
+caller := "" if {
+	object.get(input, ["attributes", "source", "principal"], "") == ""
+	object.get(input, ["attributes", "request", "http", "headers", "x-forwarded-client-cert"], "") == ""
+}
 
 parse_xfcc(xfcc) := id if {
 	some part in split(xfcc, ";")
@@ -66,33 +91,51 @@ parse_xfcc(xfcc) := id if {
 }
 
 # -----------------------------------------------------------------------------
-# Dynamic risk: query the risk engine for the caller's current score.
-# An explicit override (data.ztrust.risk_state) takes precedence: it is the seam
-# used by `opa test` and for offline what-if analysis, and avoids a live call.
-# Fail-closed: if the engine is unreachable or slow, treat the caller as HIGH.
+# Dynamic risk for the caller.
+# Precedence: explicit override (data.ztrust.risk_state) -> live pull -> fail-closed.
+# Fail-closed: if the caller is unknown or the engine is unreachable, HIGH.
 # -----------------------------------------------------------------------------
 
 risk := r if {
 	r := data.ztrust.risk_state[caller]
 	is_object(r)
-} else := body if {
+}
+
+risk := body if {
+	not data.ztrust.risk_state[caller]
+	caller != ""
 	resp := http.send({
 		"method": "GET",
 		"url": sprintf("%s?spiffe_id=%s", [risk_engine_url, urlquery.encode(caller)]),
-		"timeout": "150ms",
+		"timeout": "300ms",
 		"cache": true,
 		"force_cache": false,
 	})
 	resp.status_code == 200
 	body := resp.body
-} else := {"score": 100, "level": "HIGH", "fail_closed": true}
+}
+
+risk := {"score": 100, "level": "HIGH", "fail_closed": true} if {
+	not data.ztrust.risk_state[caller]
+	not live_risk_ok
+}
+
+live_risk_ok if {
+	caller != ""
+	resp := http.send({
+		"method": "GET",
+		"url": sprintf("%s?spiffe_id=%s", [risk_engine_url, urlquery.encode(caller)]),
+		"timeout": "300ms",
+		"cache": true,
+		"force_cache": false,
+	})
+	resp.status_code == 200
+}
 
 # -----------------------------------------------------------------------------
 # Decision logic
 # -----------------------------------------------------------------------------
 
-# permit := a request is permitted when it is an ops probe, or it passes BOTH
-# the static identity allow-list AND the dynamic risk gate.
 permit if {
 	is_ops
 }
@@ -112,7 +155,6 @@ static_ok if {
 	startswith(path, prefix)
 }
 
-# HIGH risk -> deny everything. MEDIUM risk -> deny state-changing methods.
 blocked_by_risk if {
 	risk.level == "HIGH"
 }
@@ -126,14 +168,12 @@ is_write if {
 	input.attributes.request.http.method in ["POST", "PUT", "PATCH", "DELETE"]
 }
 
-# kubelet probes / metrics carry no mesh identity and must not be gated.
 is_ops if { startswith(input.attributes.request.http.path, "/healthz") }
 is_ops if { startswith(input.attributes.request.http.path, "/ready") }
 is_ops if { startswith(input.attributes.request.http.path, "/metrics") }
 
 # -----------------------------------------------------------------------------
-# Response: enrich the allow decision with the risk context so the decision is
-# observable in Envoy access logs / metrics.
+# Response: enrich the allow decision with the risk context.
 # -----------------------------------------------------------------------------
 
 allow := {
@@ -151,6 +191,8 @@ risk_headers := headers if {
 		"x-ztrust-risk-level": risk.level,
 		"x-ztrust-identity": caller,
 	}
-} else := {} if {
+}
+
+risk_headers := {} if {
 	is_ops
 }

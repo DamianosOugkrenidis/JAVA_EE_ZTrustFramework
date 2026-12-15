@@ -20,7 +20,25 @@ services:
       retries: 3
       start_period: 20s
     depends_on:
-      - opa
+      opa:
+        condition: service_healthy
+    networks:
+      - ztrust-network
+
+  demo:
+    image: curlimages/curl:latest
+    profiles: ["demo"]
+    entrypoint: ["/bin/sh", "/demo/demo.sh"]
+    volumes:
+      - ./demo.sh:/demo/demo.sh:ro
+    environment:
+      - RISK_URL=http://ztrust-risk-java:8080
+      - OPA_URL=http://opa:8181
+    depends_on:
+      ztrust-risk-java:
+        condition: service_healthy
+      opa:
+        condition: service_healthy
     networks:
       - ztrust-network
 
@@ -33,12 +51,14 @@ services:
       - "--config-file=/config/config.yaml"
       - "/policies/policy.rego"
       - "/data/allowlist.json"
+      - "/data/risk_engine_url.json"
     ports:
       - "${OPA_PORT:-8181}:8181"
     volumes:
       - ./k8s/opa/config.yaml:/config/config.yaml:ro
       - ./k8s/opa/policy.rego:/policies/policy.rego:ro
       - ./k8s/opa/allowlist.json:/data/allowlist.json:ro
+      - ./k8s/opa/risk_engine_url.json:/data/risk_engine_url.json:ro
     healthcheck:
       test: ["CMD", "/opa", "eval", "true"]
       interval: 10s

@@ -250,19 +250,33 @@ bash bootstrap.sh              # Linux / macOS / WSL: ελέγχει και εγ
 ### 1) Χωρίς Kubernetes — μόνο Docker (το πιο γρήγορο)
 
 Σηκώνει **risk engine + OPA + telecom** τοπικά. Ιδανικό για να δεις τη λογική απόφασης
-χωρίς cluster:
+χωρίς cluster. **Απαιτεί μόνο Docker** — τίποτε άλλο:
 
 ```bash
-docker compose up --build      # ή: bash run-docker.sh
+run.bat            # Windows
+bash run.sh        # Linux / macOS / WSL
+# ή χειροκίνητα:
+docker compose up --build
 ```
+
+Αυτό:
+- χτίζει και ξεκινά και τα τρία services (με healthcheck-ordered εκκίνηση),
+- τρέχει **αυτόματα το demo** των 4 σεναρίων μέσα σε container (δεν χρειάζεται kubectl),
+- δείχνει την απόδειξη: η παραβιασμένη ταυτότητα → `403`, η καθαρή → `200`.
+
 Καταλήγει σε:
 - Risk engine → `http://localhost:8080/healthz` (dashboard: `/dashboard`)
 - OPA → `http://localhost:8181/health`
 - Telecom → `http://localhost:5001/healthz`
 
-Αν οι θύρες είναι πιασμένες, όρισε άλλες:
+Αν οι θύρες είναι πιασμένες, το `run.bat`/`run.sh` τις επιλέγει αυτόματα· ή όρισέ τες:
 ```bash
-RISK_PORT=18080 OPA_PORT=18181 TELECOM_PORT=15001 docker compose up
+RISK_PORT=18080 OPA_PORT=18181 TELECOM_PORT=15001 docker compose up --build
+```
+
+Το demo είναι επίσης διαθέσιμο ξεχωριστά:
+```bash
+docker compose --profile demo up --abort-on-container-exit demo
 ```
 
 ### 2) Devcontainer / Codespaces — μηδέν εγκατάσταση

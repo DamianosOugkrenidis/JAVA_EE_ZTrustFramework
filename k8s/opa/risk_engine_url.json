@@ -1,0 +1,5 @@
+{
+  "ztrust": {
+    "risk_engine_url": "http://ztrust-risk-java:8080/v1/risk"
+  }
+}
