@@ -32,3 +32,6 @@ desktop.ini
 dependency-reduced-pom.xml
 
 _recover/
+
+run_new.bat
+run_new.ps1
